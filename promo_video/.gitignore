@@ -1,0 +1,3 @@
+# build intermediates (regenerable: music.py / build_vo.py)
+audio/music.wav
+audio/vo.wav
