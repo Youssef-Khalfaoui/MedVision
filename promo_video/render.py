@@ -218,7 +218,8 @@ def draw_particles(dst, t, alpha=0.8, tint=(150, 190, 255)):
     for p in PARTS:
         y = (p.y - p.sp * t) % (H + 60) - 30
         x = p.x + math.sin(t * 0.45 + p.ph) * p.am
-        a = int((0.28 + 0.22 * math.sin(t * 1.25 + p.ph * 2)) * alpha * 255)
+        efac = clamp01(min(y / 80.0, (H - y) / 80.0))
+        a = int((0.28 + 0.22 * math.sin(t * 1.25 + p.ph * 2)) * alpha * efac * 255)
         if a <= 4: continue
         d.ellipse([x - p.r, y - p.r, x + p.r, y + p.r], fill=A(tint, a))
     dst.alpha_composite(layer)
@@ -611,97 +612,110 @@ def s1_reveal(dst, tl):
     # subtle zoom drift handled by global scale at end of build
     return
 
+def s2_beatA(layer, bt):
+    kinetic_line(layer, 'Five agents. One pipeline.', F(800, 66), WHITE, 960, 190, 0.15, bt,
+                 align='center', glow=(56, 130, 250))
+    nodes = [('shield', '0 · GUARD'), ('scan', '1 · VISION'), ('trend', '1.5 · TREND'),
+             ('doc', '2 · REPORT'), ('check', '3 · VALIDATE')]
+    y = 470
+    xs = [300 + i * 330 for i in range(5)]
+    for i in range(4):
+        segp = eoc((bt - 0.45 - i * 0.28) / 0.3)
+        if segp <= 0: continue
+        seg = Image.new('RGBA', (W, H), (0, 0, 0, 0))
+        d = ImageDraw.Draw(seg)
+        x0 = xs[i] + 62; x1 = xs[i + 1] - 62
+        d.line([x0, y, lerp(x0, x1, segp), y], fill=A((70, 130, 230), 200), width=3)
+        layer.alpha_composite(seg)
+    u = (bt - 0.4) / 3.0
+    if 0 < u < 1:
+        seg = Image.new('RGBA', (W, H), (0, 0, 0, 0))
+        d = ImageDraw.Draw(seg)
+        px = lerp(xs[0], xs[4], eio(u))
+        d.ellipse([px - 9, y - 9, px + 9, y + 9], fill=A(CYAN, 235))
+        layer.alpha_composite(seg)
+        paste_glow(layer, Image.new('RGBA', (60, 60), A(CYAN, 255)), px, y, CYAN, 14, 0.5)
+    for i, (ik, label) in enumerate(nodes):
+        lit = eoc((bt - 0.4 - i * 0.62) / 0.35)
+        a = eoc((bt - 0.15 - i * 0.14) / 0.4)
+        if a <= 0: continue
+        box = Image.new('RGBA', (W, H), (0, 0, 0, 0))
+        d = ImageDraw.Draw(box)
+        w_, h_ = 124, 124
+        yy = y + (1 - a) * 26
+        border = mixc((60, 90, 140), (56, 189, 248), lit)
+        d.rounded_rectangle([xs[i] - w_/2, yy - h_/2, xs[i] + w_/2, yy + h_/2], radius=26,
+                            fill=(16, 24, 46, int(235 * a)),
+                            outline=A(border, int(255 * a)), width=3)
+        layer.alpha_composite(box)
+        icon(layer, ik, xs[i], yy, 30, mixc(SLATE, WHITE, lit), int(255 * a), 4)
+        im = text_img(label, F(600, 23, mono=True), A(SOFT, 255), tracking=2)
+        paste(layer, im, xs[i], y + 106, alpha=a)
+    fade_text(layer, 'guard → vision → trend → report → validation', F(500, 24, mono=True),
+              A(SLATE, 235), 960, 680, 1.9, bt, align='center')
+
+def s2_beatB(dst, gt):
+    chip(dst, 90, 130, 'AGENT 0 · GUARD', F(600, 24, mono=True), 0.15, gt)
+    kinetic_line(dst, 'Invalid scans never', F(800, 62), WHITE, 170, 250, 0.2, gt, glow=(56, 130, 250))
+    kinetic_line(dst, 'reach the pipeline.', F(800, 62), WHITE, 170, 350, 0.35, gt, glow=(56, 130, 250))
+    # left card: MRI rejected
+    pc = panel(dst, 150, 460, 360, 420, 0.5, gt, radius=24)
+    if pc > 0:
+        fade_text(dst, 'UPLOAD', F(600, 22, mono=True), A(SLATE, 255), 330, 505, 0.7, gt, align='center', tracking=4)
+        icon(dst, 'mri', 330, 625, 62, SKY, 235, 5)
+        fade_text(dst, 'BRAIN MRI', F(500, 24, mono=True), A(SOFT, 255), 330, 745, 0.9, gt, align='center')
+        rp = eoc((gt - 1.2) / 0.4)
+        if rp > 0:
+            layer = Image.new('RGBA', (W, H), (0, 0, 0, 0))
+            d = ImageDraw.Draw(layer)
+            d.rounded_rectangle([150, 460, 510, 880], radius=24, outline=A(RED, int(200 * rp)), width=4)
+            dst.alpha_composite(layer)
+        stamp(dst, 330, 625, 'REJECTED', 1.45, gt, RED, angle=-8)
+    # right card: CXR accepted
+    pc2 = panel(dst, 560, 460, 360, 420, 1.0, gt, radius=24)
+    if pc2 > 0:
+        fade_text(dst, 'UPLOAD', F(600, 22, mono=True), A(SLATE, 255), 740, 505, 1.2, gt, align='center', tracking=4)
+        X = xray_layer(190)
+        paste_xray(dst, X, 740, 635, alpha=eoc((gt - 1.2) / 0.5) * 0.95, glow=False)
+        fade_text(dst, 'CHEST X-RAY', F(500, 24, mono=True), A(SOFT, 255), 740, 745, 1.4, gt, align='center')
+        gp = eoc((gt - 1.9) / 0.4)
+        if gp > 0:
+            layer = Image.new('RGBA', (W, H), (0, 0, 0, 0))
+            d = ImageDraw.Draw(layer)
+            d.rounded_rectangle([560, 460, 920, 880], radius=24, outline=A(GREEN, int(200 * gp)), width=4)
+            dst.alpha_composite(layer)
+        stamp(dst, 740, 635, 'ACCEPTED', 2.15, gt, GREEN, angle=-6)
+    # checks list right — drawn triangle bullets (no glyph dependency)
+    checks = ['modality check', 'anatomy check', 'OOD score 0.03']
+    for i, c in enumerate(checks):
+        p = eoc((gt - 1.6 - i * 0.3) / 0.4)
+        if p <= 0: continue
+        y = 560 + i * 58
+        layer = Image.new('RGBA', (W, H), (0, 0, 0, 0))
+        d = ImageDraw.Draw(layer)
+        tri = 9
+        d.polygon([(1030 - tri, y - tri), (1030 + tri, y), (1030 - tri, y + tri)],
+                  fill=A(SKY, int(235 * p)))
+        dst.alpha_composite(layer)
+        im = text_img(c, F(500, 27, mono=True), A(SOFT, 255))
+        paste(dst, im, 1052 + im.width / 2, y, alpha=p)
+    flow_dots(dst, 960, 560, 1000, 560, gt, speed=0.5)
+
 def s2_pipeline(dst, tl):
     draw_particles(dst, tl, 0.5)
-    D = 8.8
-    # ---- beat A: pipeline diagram (tl 0 .. 3.8)
-    if tl < 4.1:
-        bt = tl
-        kinetic_line(dst, 'Five agents. One pipeline.', F(800, 66), WHITE, 960, 190, 0.15, bt,
-                     align='center', glow=(56, 130, 250))
-        nodes = [('shield', '0 · GUARD'), ('scan', '1 · VISION'), ('trend', '1.5 · TREND'),
-                 ('doc', '2 · REPORT'), ('check', '3 · VALIDATE')]
-        y = 470
-        xs = [300 + i * 330 for i in range(5)]
-        # connecting segments draw in
-        for i in range(4):
-            segp = eoc((bt - 0.45 - i * 0.28) / 0.3)
-            if segp <= 0: continue
-            layer = Image.new('RGBA', (W, H), (0, 0, 0, 0))
-            d = ImageDraw.Draw(layer)
-            x0 = xs[i] + 62; x1 = xs[i + 1] - 62
-            d.line([x0, y, lerp(x0, x1, segp), y], fill=A((70, 130, 230), 200), width=3)
-            dst.alpha_composite(layer)
-        # traveling pulse
-        u = (bt - 0.4) / 3.0
-        if 0 < u < 1:
-            layer = Image.new('RGBA', (W, H), (0, 0, 0, 0))
-            d = ImageDraw.Draw(layer)
-            px = lerp(xs[0], xs[4], eio(u))
-            d.ellipse([px - 9, y - 9, px + 9, y + 9], fill=A(CYAN, 235))
-            dst.alpha_composite(layer)
-            paste_glow(dst, Image.new('RGBA', (60, 60), A(CYAN, 255)), px, y, CYAN, 14, 0.5)
-        for i, (ik, label) in enumerate(nodes):
-            lit = eoc((bt - 0.4 - i * 0.62) / 0.35)
-            a = eoc((bt - 0.15 - i * 0.14) / 0.4)
-            if a <= 0: continue
-            layer = Image.new('RGBA', (W, H), (0, 0, 0, 0))
-            d = ImageDraw.Draw(layer)
-            w_, h_ = 124, 124
-            yy = y + (1 - a) * 26
-            border = mixc((60, 90, 140), (56, 189, 248), lit)
-            d.rounded_rectangle([xs[i] - w_/2, yy - h_/2, xs[i] + w_/2, yy + h_/2], radius=26,
-                                fill=(16, 24, 46, int(235 * a)),
-                                outline=A(border, int(255 * a)), width=3)
-            dst.alpha_composite(layer)
-            icon(dst, ik, xs[i], yy, 30, mixc(SLATE, WHITE, lit), int(255 * a), 4)
-            im = text_img(label, F(600, 23, mono=True), A(SOFT, 255), tracking=2)
-            paste(dst, im, xs[i], y + 106, alpha=a)
-        fade_text(dst, 'guard → vision → trend → report → validation', F(500, 24, mono=True),
-                  A(SLATE, 235), 960, 680, 1.9, bt, align='center')
-    # ---- beat B: guard demo (tl 3.9 .. 8.8)
-    if tl > 3.7:
-        gt = tl - 3.7
-        chip(dst, 90, 130, 'AGENT 0 · GUARD', F(600, 24, mono=True), 0.15, gt)
-        kinetic_line(dst, 'Invalid scans never', F(800, 62), WHITE, 170, 250, 0.2, gt, glow=(56, 130, 250))
-        kinetic_line(dst, 'reach the pipeline.', F(800, 62), WHITE, 170, 350, 0.35, gt, glow=(56, 130, 250))
-        # left card: MRI rejected
-        pc = panel(dst, 150, 460, 360, 420, 0.5, gt, radius=24)
-        if pc > 0:
-            fade_text(dst, 'UPLOAD', F(600, 22, mono=True), A(SLATE, 255), 330, 505, 0.7, gt, align='center', tracking=4)
-            icon(dst, 'mri', 330, 625, 62, SKY, 235, 5)
-            fade_text(dst, 'BRAIN MRI', F(500, 24, mono=True), A(SOFT, 255), 330, 745, 0.9, gt, align='center')
-            # red border state
-            rp = eoc((gt - 1.2) / 0.4)
-            if rp > 0:
-                layer = Image.new('RGBA', (W, H), (0, 0, 0, 0))
-                d = ImageDraw.Draw(layer)
-                d.rounded_rectangle([150, 460, 510, 880], radius=24, outline=A(RED, int(200 * rp)), width=4)
-                dst.alpha_composite(layer)
-            stamp(dst, 330, 625, 'REJECTED', 1.45, gt, RED, angle=-8)
-        # right card: CXR accepted
-        pc2 = panel(dst, 560, 460, 360, 420, 1.0, gt, radius=24)
-        if pc2 > 0:
-            fade_text(dst, 'UPLOAD', F(600, 22, mono=True), A(SLATE, 255), 740, 505, 1.2, gt, align='center', tracking=4)
-            X = xray_layer(190)
-            paste_xray(dst, X, 740, 635, alpha=eoc((gt - 1.2) / 0.5) * 0.95, glow=False)
-            fade_text(dst, 'CHEST X-RAY', F(500, 24, mono=True), A(SOFT, 255), 740, 745, 1.4, gt, align='center')
-            gp = eoc((gt - 1.9) / 0.4)
-            if gp > 0:
-                layer = Image.new('RGBA', (W, H), (0, 0, 0, 0))
-                d = ImageDraw.Draw(layer)
-                d.rounded_rectangle([560, 460, 920, 880], radius=24, outline=A(GREEN, int(200 * gp)), width=4)
-                dst.alpha_composite(layer)
-            stamp(dst, 740, 635, 'ACCEPTED', 2.15, gt, GREEN, angle=-6)
-        # checks list right
-        checks = ['modality check', 'anatomy check', 'OOD score 0.03']
-        for i, c in enumerate(checks):
-            p = eoc((gt - 1.6 - i * 0.3) / 0.4)
-            if p <= 0: continue
-            im = text_img('▸ ' + c, F(500, 27, mono=True), A(SOFT, 255))
-            paste(dst, im, 1030 + im.width / 2, 560 + i * 58, alpha=p)
-        # flow arrow between pipeline and cards
-        flow_dots(dst, 960, 560, 1000, 560, gt, speed=0.5)
+    # ---- beat A: pipeline diagram, fades out 3.4 -> 3.8 (own layer, clean crossfade)
+    if tl < 3.8:
+        LA = Image.new('RGBA', (W, H), (0, 0, 0, 0))
+        s2_beatA(LA, tl)
+        if tl > 3.4:
+            fa = 1 - eio((tl - 3.4) / 0.4)
+            arr = np.array(LA)
+            arr[..., 3] = (arr[..., 3] * fa).astype(np.uint8)
+            LA = Image.fromarray(arr)
+        dst.alpha_composite(LA)
+    # ---- beat B: guard demo, starts 3.8 (beat A fully gone)
+    if tl >= 3.8:
+        s2_beatB(dst, tl - 3.8)
 
 def s3_detection(dst, tl):
     draw_particles(dst, tl, 0.5)
@@ -765,7 +779,7 @@ def s4_trend(dst, tl):
             paste(dst, im, 170 + im.width / 2, y, alpha=pp)
             hbar(dst, 170, y + 34, 350, 10, eoc((tl - t0 - 0.1) / 0.8) * v0 / 100, SLATE2, head_glow=False)
             vm = text_img(f'{v0}%', F(600, 25, mono=True), A(SLATE, 255))
-            paste(dst, vm, 535 + vm.width / 2 - 30, y + 18, alpha=pp)
+            paste(dst, vm, 540 - vm.width / 2, y + 18, alpha=pp)  # right-aligned inside card
     # CURRENT card
     p2 = panel(dst, 640, 360, 430, 470, 0.85, tl, border=A((80, 150, 240), 200))
     if p2 > 0:
@@ -780,7 +794,7 @@ def s4_trend(dst, tl):
             hbar(dst, 680, y + 34, 350, 10, eoc((tl - t0 - 0.1) / 0.8) * v1 / 100,
                  dcol[d] if d != 'stable' else SLATE)
             vm = text_img(f'{v1}%', F(600, 25, mono=True), A(dcol[d], 255))
-            paste(dst, vm, 1045 + vm.width / 2 - 30, y + 18, alpha=pp)
+            paste(dst, vm, 1050 - vm.width / 2, y + 18, alpha=pp)  # right-aligned inside card
     # arrow between
     flow_dots(dst, 575, 595, 640, 595, tl - 1.0, speed=0.4)
     # chart panel right
@@ -833,15 +847,26 @@ def s5_validate(dst, tl):
             type_line(dst, txt, F(400, 29), A(SOFT, 245), 162, 448 + i * 62, t0, tl, cps=30)
         fade_text(dst, 'IMPRESSION', F(600, 22, mono=True), A(SLATE, 255), 162, 660, 4.0, tl, tracking=4)
         type_line(dst, 'Congestive heart failure exacerbation.', F(600, 30), A(SKY, 255), 162, 716, 4.15, tl, cps=30)
-        # PDF seal
+        # PDF seal — drawn checkmark (no glyph dependency)
         seal_p = eoc((tl - 6.2) / 0.4)
         if seal_p > 0:
             layer = Image.new('RGBA', (W, H), (0, 0, 0, 0))
             d = ImageDraw.Draw(layer)
             d.rounded_rectangle([700, 770, 878, 830], radius=12, outline=A(GREEN, int(220 * seal_p)), width=3)
             dst.alpha_composite(layer)
-            im = text_img('VALIDATED ✓ PDF', F(600, 22, mono=True), A(GREEN, 255))
-            paste(dst, im, 789, 800, alpha=seal_p)
+            tv = text_img('VALIDATED', F(600, 22, mono=True), A(GREEN, 255))
+            pd = text_img('PDF', F(600, 22, mono=True), A(GREEN, 255))
+            cw = 34  # checkmark slot
+            total = tv.width + cw + pd.width
+            x0 = 789 - total / 2
+            paste(dst, tv, x0 + tv.width / 2, 800, alpha=seal_p)
+            paste(dst, pd, x0 + tv.width + cw + pd.width / 2, 800, alpha=seal_p)
+            layer = Image.new('RGBA', (W, H), (0, 0, 0, 0))
+            d = ImageDraw.Draw(layer)
+            cxm = x0 + tv.width + cw / 2
+            d.line([cxm - 9, 800, cxm - 2, 800 + 9], fill=A(GREEN, int(255 * seal_p)), width=4)
+            d.line([cxm - 2, 800 + 9, cxm + 11, 800 - 8], fill=A(GREEN, int(255 * seal_p)), width=4)
+            dst.alpha_composite(layer)
     # flow between
     flow_dots(dst, 930, 610, 1010, 610, tl - 1.5, speed=0.55, n=4)
     # validator card
